@@ -1,0 +1,200 @@
+{
+  "entities": {
+    "AdminProfile": {
+      "title": "AdminProfile",
+      "description": "Private admin account profile storing PII isolated from public documents.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "Institute": {
+      "title": "Institute",
+      "description": "Institute branding profile created by an admin after Google sign-in.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "logoUrl": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "logoUrl", "createdAt", "updatedAt"]
+    },
+    "ExamTest": {
+      "title": "ExamTest",
+      "description": "Full authoritative examination document owned by an admin, including security key, sections, answer keys, and explanations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "instituteName": { "type": "string", "maxLength": 160 },
+        "instituteLogoUrl": { "type": "string", "maxLength": 1000 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "instructions": { "type": "string", "maxLength": 10000 },
+        "test_starting_timestamp": { "type": "integer" },
+        "test_ending_timestamp": { "type": "integer" },
+        "duration_minutes": { "type": "integer" },
+        "securityKey": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["draft", "published", "ended"] },
+        "totalQuestions": { "type": "integer" },
+        "totalMarks": { "type": "number" },
+        "sections": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "adminUid", "instituteName", "instituteLogoUrl", "name", "description",
+        "instructions", "test_starting_timestamp", "test_ending_timestamp", "duration_minutes",
+        "securityKey", "status", "totalQuestions", "totalMarks", "sections", "createdAt", "updatedAt"
+      ]
+    },
+    "TestSchedule": {
+      "title": "TestSchedule",
+      "description": "Public lightweight listing of published exams shown on the student login screen (no security key, questions, or answers).",
+      "type": "object",
+      "properties": {
+        "testId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "instituteName": { "type": "string", "maxLength": 160 },
+        "instituteLogoUrl": { "type": "string", "maxLength": 1000 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "test_starting_timestamp": { "type": "integer" },
+        "test_ending_timestamp": { "type": "integer" },
+        "duration_minutes": { "type": "integer" },
+        "status": { "type": "string", "enum": ["published", "ended"] },
+        "totalQuestions": { "type": "integer" },
+        "totalMarks": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "testId", "adminUid", "instituteName", "instituteLogoUrl", "name", "description",
+        "test_starting_timestamp", "test_ending_timestamp", "duration_minutes",
+        "status", "totalQuestions", "totalMarks", "updatedAt"
+      ]
+    },
+    "ExamPaper": {
+      "title": "ExamPaper",
+      "description": "Student-facing exam paper keyed strictly by unguessable securityKey (no correct answers or explanations). List disabled.",
+      "type": "object",
+      "properties": {
+        "testId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "instituteName": { "type": "string", "maxLength": 160 },
+        "instituteLogoUrl": { "type": "string", "maxLength": 1000 },
+        "name": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "instructions": { "type": "string", "maxLength": 10000 },
+        "test_starting_timestamp": { "type": "integer" },
+        "test_ending_timestamp": { "type": "integer" },
+        "duration_minutes": { "type": "integer" },
+        "status": { "type": "string", "enum": ["published", "ended"] },
+        "totalQuestions": { "type": "integer" },
+        "totalMarks": { "type": "number" },
+        "sections": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "testId", "adminUid", "instituteName", "instituteLogoUrl", "name", "description",
+        "instructions", "test_starting_timestamp", "test_ending_timestamp", "duration_minutes",
+        "status", "totalQuestions", "totalMarks", "sections", "updatedAt"
+      ]
+    },
+    "ExamSolution": {
+      "title": "ExamSolution",
+      "description": "Answer keys and explanations keyed by securityKey, fetched strictly when scoring a submitted exam. List disabled.",
+      "type": "object",
+      "properties": {
+        "testId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "solutions": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["testId", "adminUid", "solutions", "updatedAt"]
+    },
+    "Attempt": {
+      "title": "Attempt",
+      "description": "Student examination attempt with live anti-cheat hold state, responses, and final scorecard.",
+      "type": "object",
+      "properties": {
+        "attemptId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "testId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "securityKey": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "testName": { "type": "string", "maxLength": 200 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "studentClass": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "studentId": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["waiting", "instructions", "in_progress", "submitted"] },
+        "isHeld": { "type": "boolean" },
+        "holdReason": { "type": "string", "maxLength": 240 },
+        "violationCount": { "type": "integer" },
+        "resumeCount": { "type": "integer" },
+        "lastViolationAt": { "type": "integer" },
+        "startedAt": { "type": "integer" },
+        "endsAt": { "type": "integer" },
+        "submittedAt": { "type": "integer" },
+        "submissionReason": { "type": "string", "maxLength": 80 },
+        "answers": { "type": "object" },
+        "sectionElapsedSeconds": { "type": "object" },
+        "score": { "type": "number" },
+        "totalMarks": { "type": "number" },
+        "percentage": { "type": "number" },
+        "accuracy": { "type": "number" },
+        "correctCount": { "type": "integer" },
+        "wrongCount": { "type": "integer" },
+        "skippedCount": { "type": "integer" },
+        "sectionScores": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "attemptId", "testId", "securityKey", "adminUid", "testName",
+        "studentName", "studentClass", "studentId", "status", "isHeld",
+        "holdReason", "violationCount", "resumeCount", "lastViolationAt",
+        "startedAt", "endsAt", "submittedAt", "submissionReason",
+        "answers", "sectionElapsedSeconds", "score", "totalMarks", "percentage",
+        "accuracy", "correctCount", "wrongCount", "skippedCount", "sectionScores",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminProfile" },
+      "description": "Private admin account records containing email PII."
+    },
+    "/institutes/{adminUid}": {
+      "schema": { "$ref": "#/entities/Institute" },
+      "description": "Institute name and logo URL configured by each admin."
+    },
+    "/tests/{testId}": {
+      "schema": { "$ref": "#/entities/ExamTest" },
+      "description": "Authoritative exam records owned by the creating admin."
+    },
+    "/testSchedule/{testId}": {
+      "schema": { "$ref": "#/entities/TestSchedule" },
+      "description": "Public summary schedule of published tests (no security keys or questions)."
+    },
+    "/examPapers/{securityKey}": {
+      "schema": { "$ref": "#/entities/ExamPaper" },
+      "description": "Key-gated exam papers without answers or explanations."
+    },
+    "/examSolutions/{securityKey}": {
+      "schema": { "$ref": "#/entities/ExamSolution" },
+      "description": "Key-gated answer keys and explanations for scoring."
+    },
+    "/attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/Attempt" },
+      "description": "Student exam attempts with real-time hold and scorecard status."
+    }
+  }
+}
