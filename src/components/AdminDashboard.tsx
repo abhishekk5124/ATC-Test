@@ -10,9 +10,11 @@ import {
   Lock,
   LogOut,
   Menu,
+  MessageCircle,
   Pencil,
   Plus,
   Printer,
+  RotateCcw,
   Settings,
   ShieldAlert,
   Trash2,
@@ -22,10 +24,13 @@ import {
 import { InstituteLogo } from './InstituteLogo';
 import { TestEditor } from './TestEditor';
 import { AdminOnboarding } from './AdminOnboarding';
+import { WhatsAppShareModal } from './WhatsAppShareModal';
 import {
   adminForceSubmit,
   adminGrantResume,
+  adminResetAttemptForRetake,
   deleteExamTest,
+  deleteStudentAttempt,
   fetchAdminTests,
   saveExamTest,
   subscribeToAdminAttempts,
@@ -38,6 +43,13 @@ import {
   formatDateTime,
   getTestWindowState,
 } from '../utils/scoring';
+import {
+  buildWhatsAppOverallMessage,
+  buildWhatsAppScorecardMessage,
+  generateOverallResultsPdf,
+  generateStudentScorecardPdf,
+  triggerBlobDownload,
+} from '../utils/pdfExport';
 
 interface AdminDashboardProps {
   adminUid: string;
@@ -71,6 +83,15 @@ export function AdminDashboard({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [busyAttemptId, setBusyAttemptId] = useState<string | null>(null);
   const [deletingTestId, setDeletingTestId] = useState<string | null>(null);
+  const [confirmAttemptAction, setConfirmAttemptAction] = useState<{
+    kind: 'delete' | 'retake';
+    attempt: AttemptRecord;
+  } | null>(null);
+  const [sharePayload, setSharePayload] = useState<{
+    title: string;
+    message: string;
+    buildPdf: () => { blob: Blob; filename: string; file: File };
+  } | null>(null);
   const [feedback, setFeedback] = useState('');
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
 
@@ -825,6 +846,26 @@ export function AdminDashboard({
                                     Force Submit
                                   </button>
                                 )}
+                                <button
+                                  type="button"
+                                  disabled={busyAttemptId === att.attemptId}
+                                  onClick={() => setConfirmAttemptAction({ kind: 'retake', attempt: att })}
+                                  aria-label={`Allow retake for ${att.studentName}`}
+                                  title="Reset & allow retake"
+                                  className="p-1.5 text-slate-500 hover:text-[#1E3A5F] hover:bg-slate-100 rounded-lg"
+                                >
+                                  <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyAttemptId === att.attemptId}
+                                  onClick={() => setConfirmAttemptAction({ kind: 'delete', attempt: att })}
+                                  aria-label={`Delete attempt for ${att.studentName}`}
+                                  title="Delete attempt"
+                                  className="p-1.5 text-slate-400 hover:text-[#B91C1C] hover:bg-red-50 rounded-lg"
+                                >
+                                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                </button>
                               </div>
                             </td>
                           </tr>
@@ -867,19 +908,67 @@ export function AdminDashboard({
                     <>
                       <button
                         type="button"
-                        onClick={() => window.print()}
-                        className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg whitespace-nowrap"
+                        onClick={() => {
+                          const meta = {
+                            instituteName: activeResultsTest.instituteName || institute.name,
+                            testName: activeResultsTest.name,
+                            startTimestamp: activeResultsTest.test_starting_timestamp,
+                            endTimestamp: activeResultsTest.test_ending_timestamp,
+                            durationMinutes: activeResultsTest.duration_minutes,
+                            totalQuestions: activeResultsTest.totalQuestions,
+                            totalMarks: activeResultsTest.totalMarks,
+                            securityKey: activeResultsTest.securityKey,
+                          };
+                          const testAtts = attempts.filter((a) => a.testId === activeResultsTest.id);
+                          const { blob, filename } = generateOverallResultsPdf(meta, testAtts);
+                          triggerBlobDownload(blob, filename);
+                          showFeedback(`Downloaded ${filename}`);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-[#1E3A5F] hover:bg-[#162C49] rounded-lg whitespace-nowrap"
                       >
-                        <Printer className="w-4 h-4" aria-hidden="true" />
-                        Print
+                        <Download className="w-4 h-4" aria-hidden="true" />
+                        Overall PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const meta = {
+                            instituteName: activeResultsTest.instituteName || institute.name,
+                            testName: activeResultsTest.name,
+                            startTimestamp: activeResultsTest.test_starting_timestamp,
+                            endTimestamp: activeResultsTest.test_ending_timestamp,
+                            durationMinutes: activeResultsTest.duration_minutes,
+                            totalQuestions: activeResultsTest.totalQuestions,
+                            totalMarks: activeResultsTest.totalMarks,
+                            securityKey: activeResultsTest.securityKey,
+                          };
+                          const testAtts = attempts.filter((a) => a.testId === activeResultsTest.id);
+                          setSharePayload({
+                            title: 'Send Overall Results to WhatsApp',
+                            message: buildWhatsAppOverallMessage(meta, testAtts),
+                            buildPdf: () => generateOverallResultsPdf(meta, testAtts),
+                          });
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-[#15803D] hover:bg-[#166534] rounded-lg whitespace-nowrap"
+                      >
+                        <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                        WhatsApp PDF
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDownloadCsv(activeResultsTest)}
-                        className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#1E3A5F] hover:bg-[#162C49] rounded-lg whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg whitespace-nowrap"
                       >
-                        <Download className="w-4 h-4" aria-hidden="true" />
-                        Download Sheet (CSV)
+                        <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+                        CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg whitespace-nowrap"
+                      >
+                        <Printer className="w-4 h-4" aria-hidden="true" />
+                        Print
                       </button>
                     </>
                   )}
@@ -921,46 +1010,113 @@ export function AdminDashboard({
                             <th className="py-3 px-4 font-semibold">Rank</th>
                             <th className="py-3 px-4 font-semibold">Student</th>
                             <th className="py-3 px-3 font-semibold">Class</th>
-                            <th className="py-3 px-3 font-semibold">ID</th>
+                            <th className="py-3 px-3 font-semibold">Roll / ID</th>
                             <th className="py-3 px-3 font-semibold text-right">Score</th>
                             <th className="py-3 px-3 font-semibold text-right">%</th>
                             <th className="py-3 px-3 font-semibold text-right">C / W / S</th>
                             <th className="py-3 px-3 font-semibold text-right">Holds</th>
                             <th className="py-3 px-4 font-semibold text-right">Submitted</th>
+                            <th className="no-print py-3 px-4 font-semibold text-right">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 tabular-nums">
-                          {rankedResults.map((r, idx) => (
-                            <tr key={r.attemptId}>
-                              <td className="py-3 px-4 font-mono font-semibold text-slate-700">
-                                {idx + 1}
-                              </td>
-                              <td className="py-3 px-4 font-semibold text-slate-900">
-                                {r.studentName}
-                              </td>
-                              <td className="py-3 px-3 text-slate-600">{r.studentClass}</td>
-                              <td className="py-3 px-3 font-mono text-xs text-slate-500">
-                                {r.studentId || '—'}
-                              </td>
-                              <td className="py-3 px-3 text-right font-semibold text-[#1E3A5F]">
-                                {r.score} / {r.totalMarks}
-                              </td>
-                              <td className="py-3 px-3 text-right text-slate-700">
-                                {r.percentage}%
-                              </td>
-                              <td className="py-3 px-3 text-right font-mono text-xs text-slate-600">
-                                <span className="text-[#15803D]">{r.correctCount}</span>/
-                                <span className="text-[#B91C1C]">{r.wrongCount}</span>/
-                                <span>{r.skippedCount}</span>
-                              </td>
-                              <td className="py-3 px-3 text-right font-mono text-xs">
-                                {r.violationCount}
-                              </td>
-                              <td className="py-3 px-4 text-right text-xs text-slate-500 whitespace-nowrap">
-                                {formatDateTime(r.submittedAt)}
-                              </td>
-                            </tr>
-                          ))}
+                          {rankedResults.map((r, idx) => {
+                            const meta = {
+                              instituteName: activeResultsTest.instituteName || institute.name,
+                              testName: activeResultsTest.name,
+                              startTimestamp: activeResultsTest.test_starting_timestamp,
+                              endTimestamp: activeResultsTest.test_ending_timestamp,
+                              durationMinutes: activeResultsTest.duration_minutes,
+                              totalQuestions: activeResultsTest.totalQuestions,
+                              totalMarks: activeResultsTest.totalMarks,
+                              securityKey: activeResultsTest.securityKey,
+                            };
+                            return (
+                              <tr key={r.attemptId}>
+                                <td className="py-3 px-4 font-mono font-semibold text-slate-700">
+                                  {idx + 1}
+                                </td>
+                                <td className="py-3 px-4 font-semibold text-slate-900">
+                                  {r.studentName}
+                                </td>
+                                <td className="py-3 px-3 text-slate-600">{r.studentClass}</td>
+                                <td className="py-3 px-3 font-mono text-xs text-slate-500">
+                                  {r.studentId || '—'}
+                                </td>
+                                <td className="py-3 px-3 text-right font-semibold text-[#1E3A5F]">
+                                  {r.score} / {r.totalMarks}
+                                </td>
+                                <td className="py-3 px-3 text-right text-slate-700">
+                                  {r.percentage}%
+                                </td>
+                                <td className="py-3 px-3 text-right font-mono text-xs text-slate-600">
+                                  <span className="text-[#15803D]">{r.correctCount}</span>/
+                                  <span className="text-[#B91C1C]">{r.wrongCount}</span>/
+                                  <span>{r.skippedCount}</span>
+                                </td>
+                                <td className="py-3 px-3 text-right font-mono text-xs">
+                                  {r.violationCount}
+                                </td>
+                                <td className="py-3 px-4 text-right text-xs text-slate-500 whitespace-nowrap">
+                                  {formatDateTime(r.submittedAt)}
+                                </td>
+                                <td className="no-print py-3 px-4 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const { blob, filename } = generateStudentScorecardPdf(meta, r);
+                                        triggerBlobDownload(blob, filename);
+                                        showFeedback(`Downloaded ${r.studentName}'s scorecard PDF.`);
+                                      }}
+                                      aria-label={`Download PDF for ${r.studentName}`}
+                                      title="Download student PDF"
+                                      className="p-1.5 text-slate-600 hover:text-[#1E3A5F] hover:bg-slate-100 rounded-lg"
+                                    >
+                                      <Download className="w-4 h-4" aria-hidden="true" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setSharePayload({
+                                          title: `Send ${r.studentName}'s Scorecard`,
+                                          message: buildWhatsAppScorecardMessage(meta, r),
+                                          buildPdf: () => generateStudentScorecardPdf(meta, r),
+                                        })
+                                      }
+                                      aria-label={`Send ${r.studentName}'s PDF to WhatsApp`}
+                                      title="Send PDF to WhatsApp"
+                                      className="p-1.5 text-[#15803D] hover:bg-emerald-50 rounded-lg"
+                                    >
+                                      <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setConfirmAttemptAction({ kind: 'retake', attempt: r })
+                                      }
+                                      aria-label={`Allow retake for ${r.studentName}`}
+                                      title="Reset & allow retake"
+                                      className="p-1.5 text-slate-500 hover:text-[#1E3A5F] hover:bg-slate-100 rounded-lg"
+                                    >
+                                      <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setConfirmAttemptAction({ kind: 'delete', attempt: r })
+                                      }
+                                      aria-label={`Delete result for ${r.studentName}`}
+                                      title="Delete result"
+                                      className="p-1.5 text-slate-400 hover:text-[#B91C1C] hover:bg-red-50 rounded-lg"
+                                    >
+                                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -1009,6 +1165,72 @@ export function AdminDashboard({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Delete / Retake Student Attempt Confirmation */}
+      {confirmAttemptAction && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-sm w-full p-6 shadow-xl">
+            <h2 className="font-display text-lg font-bold text-slate-900 mb-2">
+              {confirmAttemptAction.kind === 'retake'
+                ? `Allow Retake for ${confirmAttemptAction.attempt.studentName}?`
+                : `Delete ${confirmAttemptAction.attempt.studentName}'s Attempt?`}
+            </h2>
+            <p className="text-sm text-slate-600 mb-5">
+              {confirmAttemptAction.kind === 'retake'
+                ? 'This clears previous answers, score, and violations so the student can immediately retake the exam.'
+                : 'This permanently removes this student attempt and scorecard from Firebase.'}
+            </p>
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmAttemptAction(null)}
+                className="px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { kind, attempt } = confirmAttemptAction;
+                  setConfirmAttemptAction(null);
+                  setBusyAttemptId(attempt.attemptId);
+                  try {
+                    if (kind === 'retake') {
+                      await adminResetAttemptForRetake(attempt);
+                      showFeedback(`${attempt.studentName} can now retake the test.`);
+                    } else {
+                      await deleteStudentAttempt(attempt.attemptId);
+                      showFeedback(`Deleted attempt for ${attempt.studentName}.`);
+                    }
+                  } finally {
+                    setBusyAttemptId(null);
+                  }
+                }}
+                className={`px-4 py-2 text-sm font-semibold text-white rounded-lg ${
+                  confirmAttemptAction.kind === 'retake'
+                    ? 'bg-[#1E3A5F] hover:bg-[#162C49]'
+                    : 'bg-[#B91C1C] hover:bg-[#991B1B]'
+                }`}
+              >
+                {confirmAttemptAction.kind === 'retake' ? 'Reset for Retake' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {sharePayload && (
+        <WhatsAppShareModal
+          title={sharePayload.title}
+          message={sharePayload.message}
+          buildPdf={sharePayload.buildPdf}
+          onClose={() => setSharePayload(null)}
+        />
       )}
     </div>
   );

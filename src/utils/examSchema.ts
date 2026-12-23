@@ -1,6 +1,6 @@
 import { isSafeHttpUrl } from './sanitize';
 
-export type ContentType = 'html' | 'img_src' | 'text';
+export type ContentType = 'html' | 'img_src' | 'text' | 'jmath' | 'latex' | 'math';
 export type QuestionType = 'mcq' | 'int';
 export type DifficultyLevel = 'easy' | 'medium' | 'hard';
 export type TestPublishStatus = 'draft' | 'published' | 'ended';
@@ -235,7 +235,7 @@ export interface ValidationResult {
   summary?: MarkingSchemeSummary;
 }
 
-const VALID_CONTENT_TYPES: ContentType[] = ['html', 'img_src', 'text'];
+const VALID_CONTENT_TYPES: ContentType[] = ['html', 'img_src', 'text', 'jmath', 'latex', 'math'];
 const VALID_QUESTION_TYPES: QuestionType[] = ['mcq', 'int'];
 const VALID_DIFFICULTIES: DifficultyLevel[] = ['easy', 'medium', 'hard'];
 
@@ -251,7 +251,7 @@ export function isValidContentBlock(
   }
   const obj = block as Record<string, unknown>;
   if (!VALID_CONTENT_TYPES.includes(obj.content_type as ContentType)) {
-    errors.push(`${path}.content_type must be one of "html", "img_src", or "text".`);
+    errors.push(`${path}.content_type must be one of "html", "img_src", "text", "jmath", "latex", or "math".`);
     return false;
   }
   if (typeof obj.content !== 'string') {
@@ -813,18 +813,19 @@ export function buildSampleTestPayload(startTs?: number, endTs?: number): RawTes
             question_id: 'q_201',
             type: 'int',
             difficulty: 'easy',
-            topic: 'Algebra',
+            topic: 'Algebra & Vectors',
             question: {
-              content_type: 'html',
-              content: '<p>Solve for the positive integer <em>x</em>: <strong>x<sup>2</sup> &minus; 9x + 18 = 0</strong> (enter the larger root).</p>',
+              content_type: 'text',
+              content:
+                'Find the magnitude of the vector $\\vec{v} = 6\\hat{\\imath} + 8\\hat{\\jmath}$ and evaluate $\\sqrt{6^2 + 8^2}$:',
             },
-            correct_integer_answer: 6,
+            correct_integer_answer: 10,
             correct_answer_marks: 4,
             wrong_answer_marks: -1,
             skip_marks: 0,
             explanation: {
-              content_type: 'html',
-              content: '<p>Factoring gives <strong>(x &minus; 6)(x &minus; 3) = 0</strong>. The roots are 3 and 6, so the larger root is <strong>6</strong>.</p>',
+              content_type: 'jmath',
+              content: '$$|\\vec{v}| = \\sqrt{6^2 + 8^2} = \\sqrt{36 + 64} = \\sqrt{100} = 10$$',
             },
           },
           {

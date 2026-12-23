@@ -765,7 +765,8 @@ export function TestEditor({
                               }
                               className="px-2 py-1 text-xs bg-white border border-slate-300 rounded"
                             >
-                              <option value="text">Text</option>
+                              <option value="text">Text (+ inline $math$)</option>
+                              <option value="jmath">jMath / LaTeX</option>
                               <option value="html">HTML</option>
                               <option value="img_src">Image URL</option>
                             </select>
@@ -782,11 +783,25 @@ export function TestEditor({
                               q.question.content_type === 'img_src'
                                 ? 'https://example.com/diagram.png'
                                 : q.question.content_type === 'html'
-                                ? '<p>Enter HTML question markup...</p>'
-                                : 'Enter question text...'
+                                ? '<p>Enter HTML markup (supports $math$ too)...</p>'
+                                : q.question.content_type === 'jmath'
+                                ? '$$\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$ or \\vec{v} = 3\\hat{\\imath} + 4\\hat{\\jmath}'
+                                : 'Enter text or inline math like $\\sqrt{x^2 + y^2}$...'
                             }
                             className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:border-[#1E3A5F] outline-none"
                           />
+                          {(q.question.content_type === 'jmath' ||
+                            q.question.content_type === 'latex' ||
+                            q.question.content_type === 'math' ||
+                            /\$|\\\(/.test(q.question.content || '')) &&
+                            q.question.content.trim() && (
+                              <div className="bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-sm">
+                                <span className="block text-[10px] font-medium text-slate-400 mb-1">
+                                  Live Math Preview
+                                </span>
+                                <ContentRenderer block={q.question} />
+                              </div>
+                            )}
                         </div>
 
                         {/* MCQ Options or INT Answer */}
@@ -827,6 +842,7 @@ export function TestEditor({
                                   className="px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
                                 >
                                   <option value="text">Text</option>
+                                  <option value="jmath">jMath</option>
                                   <option value="html">HTML</option>
                                   <option value="img_src">URL</option>
                                 </select>

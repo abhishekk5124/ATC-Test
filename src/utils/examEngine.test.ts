@@ -17,6 +17,12 @@ import {
   pickFeaturedTest,
 } from './scoring';
 import { escapeCsvCell, isSafeHttpUrl } from './sanitize';
+import { parseMathSegments, renderLatexSafe, unwrapMathExpression } from './mathRenderer';
+import {
+  buildWhatsAppOverallMessage,
+  buildWhatsAppScorecardMessage,
+  buildWhatsAppUrl,
+} from './pdfExport';
 
 test('validateAndNormalizeTestJson accepts the exact sample schema with MCQ, INT, HTML & text', () => {
   const sample = buildSampleTestPayload(1750000000, 1750007200);
@@ -95,7 +101,7 @@ test('evaluateAttempt computes positive, negative, skip marks, and respects max_
     q_102: { status: 'answered', selectedOptionId: 2, integerValue: '', answeredOrder: 2, updatedAt: 11 },
     q_103: { status: 'answered', selectedOptionId: null, integerValue: '40', answeredOrder: 3, updatedAt: 12 },
     // Section B no cap: q_201 correct (+4), q_202 skipped (0)
-    q_201: { status: 'answered_and_marked', selectedOptionId: null, integerValue: '6', answeredOrder: 4, updatedAt: 13 },
+    q_201: { status: 'answered_and_marked', selectedOptionId: null, integerValue: '10', answeredOrder: 4, updatedAt: 13 },
     q_202: { status: 'marked_for_review', selectedOptionId: null, integerValue: '', updatedAt: 14 },
   };
 
@@ -208,4 +214,104 @@ test('buildResultSheetCsv escapes formula injection and includes test metadata',
   assert.equal(isSafeHttpUrl('https://example.com/a.png'), true);
   assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
   assert.match(generateSecurityKey(), /^EXM-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+});
+
+test('parseMathSegments, unwrapMathExpression, and renderLatexSafe handle jMath/LaTeX safely', () => {
+  const segments = parseMathSegments(
+    'Given $\\vec{v} = 6\\hat{\\imath} + 8\\hat{\\jmath}$ and $$|\\vec{v}| = 10$$ plus \\(x^2\\) and \\[y^3\\].'
+  );
+  assert.equal(segments.filter((s) => s.kind === 'inline').length, 2);
+  assert.equal(segments.filter((s) => s.kind === 'display').length, 2);
+  assert.equal(segments[1].value, '\\vec{v} = 6\\hat{\\imath} + 8\\hat{\\jmath}');
+
+  assert.deepEqual(unwrapMathExpression('$$a + b$$'), { expr: 'a + b', display: true });
+  assert.deepEqual(unwrapMathExpression('\\[a + b\\]'), { expr: 'a + b', display: true });
+  assert.deepEqual(unwrapMathExpression('\\(a + b\\)'), { expr: 'a + b', display: false });
+  assert.deepEqual(unwrapMathExpression('$a + b$'), { expr: 'a + b', display: false });
+  assert.deepEqual(unwrapMathExpression('\\jhat + \\ihat'), { expr: '\\jhat + \\ihat', display: false });
+
+  const rendered = renderLatexSafe('\\vec{v} = 6\\hat{\\imath} + 8\\hat{\\jmath}');
+  assert.ok(rendered.includes('katex'));
+  assert.ok(rendered.includes('ȷ') || rendered.includes('jmath') || rendered.includes('accent'));
+
+  // Malformed LaTeX must never throw
+  const broken = renderLatexSafe('\\frac{1}{');
+  assert.ok(broken.includes('katex-error') || broken.length > 0);
+});
+
+test('validateAndNormalizeTestJson accepts jmath, latex, and math content_type values', () => {
+  const sample = buildSampleTestPayload(1750000000, 1750007200);
+  sample.sections[0].questions[0].question = {
+    content_type: 'jmath',
+    content: '\\vec{F} = 3\\hat{\\imath} + 4\\hat{\\jmath}',
+  };
+  sample.sections[0].questions[0].options![0] = {
+    option_id: 1,
+    content_type: 'latex',
+    content: '\\sqrt{3^2 + 4^2}',
+  };
+  sample.sections[0].questions[0].options![1] = {
+    option_id: 2,
+    content_type: 'math',
+    content: '5\\,\\text{N}',
+  };
+  const res = validateAndNormalizeTestJson(sample);
+  assert.equal(res.ok, true);
+  assert.equal(res.errors.length, 0);
+});
+
+test('WhatsApp scorecard/overall messages and wa.me URL builders sanitize phone and include student metadata', () => {
+  const meta = {
+    instituteName: 'Apex Academy',
+    testName: 'Physics Quiz',
+    startTimestamp: 1750000000,
+    endTimestamp: 1750003600,
+    durationMinutes: 60,
+    totalQuestions: 5,
+    totalMarks: 20,
+  };
+  const attempt = {
+    attemptId: 'att_1',
+    testId: 't1',
+    securityKey: 'EXM-1234-ABCD',
+    adminUid: 'a1',
+    testName: 'Physics Quiz',
+    studentName: 'Aarav Sharma',
+    studentClass: 'Grade 12',
+    studentId: 'ROLL-42',
+    status: 'submitted' as const,
+    isHeld: false,
+    holdReason: '',
+    violationCount: 0,
+    resumeCount: 0,
+    lastViolationAt: 0,
+    startedAt: 1750000100,
+    endsAt: 1750003600,
+    submittedAt: 1750002000,
+    submissionReason: 'manual' as const,
+    answers: {},
+    sectionElapsedSeconds: {},
+    score: 18,
+    totalMarks: 20,
+    percentage: 90,
+    accuracy: 100,
+    correctCount: 4,
+    wrongCount: 0,
+    skippedCount: 1,
+    sectionScores: [],
+  };
+
+  const scoreMsg = buildWhatsAppScorecardMessage(meta, attempt);
+  assert.ok(scoreMsg.includes('Aarav Sharma'));
+  assert.ok(scoreMsg.includes('Grade 12'));
+  assert.ok(scoreMsg.includes('ROLL-42'));
+  assert.ok(scoreMsg.includes('18 / 20'));
+
+  const overallMsg = buildWhatsAppOverallMessage(meta, [attempt]);
+  assert.ok(overallMsg.includes('1. Aarav Sharma (ROLL-42)'));
+
+  const waWithPhone = buildWhatsAppUrl('Hello World!', '+91 98765-43210');
+  assert.equal(waWithPhone, 'https://wa.me/919876543210?text=Hello%20World!');
+  const waNoPhone = buildWhatsAppUrl('Hello');
+  assert.equal(waNoPhone, 'https://wa.me/?text=Hello');
 });

@@ -6,9 +6,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Download,
   Grid2x2,
   Lock,
+  MessageCircle,
   Printer,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   SkipForward,
@@ -16,6 +19,7 @@ import {
 } from 'lucide-react';
 import { InstituteLogo } from './InstituteLogo';
 import { ContentRenderer } from './ContentRenderer';
+import { WhatsAppShareModal } from './WhatsAppShareModal';
 import {
   fetchExamSolutionsByKey,
   submitStudentAttempt,
@@ -37,6 +41,11 @@ import {
   formatDateTime,
   hasSavedResponse,
 } from '../utils/scoring';
+import {
+  buildWhatsAppScorecardMessage,
+  generateStudentScorecardPdf,
+  triggerBlobDownload,
+} from '../utils/pdfExport';
 
 interface StudentExamFlowProps {
   paper: ExamPaperRecord;
@@ -72,6 +81,8 @@ export function StudentExamFlow({ paper, initialAttempt, onExitToPortal }: Stude
   const [solutions, setSolutions] = useState<ExamSolutionRecord | null>(null);
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
+  const [shareOpen, setShareOpen] = useState(false);
+  const [sessionDeleted, setSessionDeleted] = useState(false);
 
   // Keep refs for event listeners (prevents stale closures in visibilitychange/blur/timeout)
   const attemptRef = useRef(attempt);
@@ -101,15 +112,31 @@ export function StudentExamFlow({ paper, initialAttempt, onExitToPortal }: Stude
   // Real-time Firestore listener so Admin "Grant OK & Resume" or "Force Submit" reflects instantaneously
   useEffect(() => {
     const unsubscribe = subscribeToAttempt(attempt.attemptId, (live) => {
-      if (!live) return;
+      if (!live) {
+        setSessionDeleted(true);
+        return;
+      }
+      const prevStatus = attemptRef.current.status;
       const wasHeld = attemptRef.current.isHeld;
       setAttempt(live);
-      if (wasHeld && !live.isHeld && live.status === 'in_progress') {
+      if (prevStatus === 'submitted' && live.status === 'instructions') {
+        setAnswers({});
+        setSectionElapsed({});
+        setSectionIdx(0);
+        setQuestionIdx(0);
+        setDraftOptionId(null);
+        setDraftInt('');
+        setInstructionsAccepted(false);
+        setSolutions(null);
+        submittingRef.current = false;
+        holdTriggeredRef.current = false;
+        orderCounterRef.current = 0;
+        showToast('Administrator reset this test for a retake.');
+      } else if (wasHeld && !live.isHeld && live.status === 'in_progress') {
         holdTriggeredRef.current = false;
         showToast('Administrator approved your resume.');
       }
       if (live.status === 'submitted') {
-        // Pull solutions for scorecard review
         fetchExamSolutionsByKey(initialAttempt.securityKey)
           .then((sol) => setSolutions(sol))
           .catch(() => {});
@@ -587,6 +614,32 @@ export function StudentExamFlow({ paper, initialAttempt, onExitToPortal }: Stude
 
   const totalRemaining = attempt.endsAt > 0 ? Math.max(0, attempt.endsAt - nowSec) : paper.duration_minutes * 60;
 
+  if (sessionDeleted) {
+    return (
+      <div className="min-h-screen bg-[#F8F9FB] flex items-center justify-center p-5">
+        <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 text-center">
+          <div className="w-12 h-12 mx-auto rounded-xl bg-blue-50 text-[#1E3A5F] flex items-center justify-center mb-4">
+            <RotateCcw className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <h1 className="font-display text-xl font-bold text-slate-900 mb-2">
+            Session Removed or Reset
+          </h1>
+          <p className="text-sm text-slate-600 mb-6">
+            Your administrator has removed or reset this attempt. You can return to the portal to
+            enter again with the security key if a retake is allowed.
+          </p>
+          <button
+            type="button"
+            onClick={onExitToPortal}
+            className="px-5 py-2.5 text-sm font-semibold text-white bg-[#1E3A5F] hover:bg-[#162C49] rounded-lg transition-colors"
+          >
+            Back to Portal
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // --- VIEW 1: WAITING SCREEN ---
   if (attempt.status === 'waiting') {
     const waitRemaining = Math.max(0, paper.test_starting_timestamp - nowSec);
@@ -803,34 +856,69 @@ export function StudentExamFlow({ paper, initialAttempt, onExitToPortal }: Stude
       ? evaluateAttempt(paper.sections, solutions.solutions, attempt.answers || answers)
       : null;
 
+    const pdfMeta = {
+      instituteName: paper.instituteName,
+      testName: paper.name,
+      startTimestamp: paper.test_starting_timestamp,
+      endTimestamp: paper.test_ending_timestamp,
+      durationMinutes: paper.duration_minutes,
+      totalQuestions: paper.totalQuestions,
+      totalMarks: paper.totalMarks,
+    };
+
+    const handleDownloadScorecardPdf = () => {
+      const { blob, filename } = generateStudentScorecardPdf(pdfMeta, attempt);
+      triggerBlobDownload(blob, filename);
+      showToast('Scorecard PDF downloaded.');
+    };
+
+    const waMessage = buildWhatsAppScorecardMessage(pdfMeta, attempt);
+
     return (
       <div className="min-h-screen bg-[#F8F9FB] pb-12">
-        <header className="no-print bg-white border-b border-slate-200 px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
+        <header className="no-print bg-white border-b border-slate-200 px-4 sm:px-8 h-auto min-h-16 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <InstituteLogo logoUrl={paper.instituteLogoUrl} name={paper.instituteName} size="sm" />
             <span className="font-display font-semibold text-slate-900 truncate">{paper.instituteName}</span>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDownloadScorecardPdf}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+            >
+              <Download className="w-4 h-4" aria-hidden="true" />
+              Download PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-[#15803D] hover:bg-[#166534] rounded-lg transition-colors whitespace-nowrap"
+            >
+              <MessageCircle className="w-4 h-4" aria-hidden="true" />
+              WhatsApp
+            </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+              aria-label="Print scorecard"
             >
               <Printer className="w-4 h-4" aria-hidden="true" />
-              Print Scorecard
+              <span className="hidden sm:inline">Print</span>
             </button>
             <button
               type="button"
               onClick={onExitToPortal}
-              className="px-4 py-2 text-sm font-semibold text-white bg-[#1E3A5F] hover:bg-[#162C49] rounded-lg transition-colors whitespace-nowrap"
+              className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#1E3A5F] hover:bg-[#162C49] rounded-lg transition-colors whitespace-nowrap"
             >
               Done
             </button>
           </div>
         </header>
 
-        <main className="print-container max-w-4xl mx-auto px-5 sm:px-8 pt-8 space-y-6">
-          <div className="bg-white border border-slate-200 rounded-2xl p-7 sm:p-10">
+        <main className="print-container max-w-4xl mx-auto px-4 sm:px-8 pt-7 space-y-6">
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-10">
             <div className="flex flex-wrap items-start justify-between gap-4 pb-6 border-b border-slate-200">
               <div>
                 <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#15803D] mb-2">
@@ -840,10 +928,6 @@ export function StudentExamFlow({ paper, initialAttempt, onExitToPortal }: Stude
                 <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
                   {paper.name}
                 </h1>
-                <p className="text-sm text-slate-600 mt-1">
-                  {attempt.studentName} · {attempt.studentClass}
-                  {attempt.studentId ? ` · ID: ${attempt.studentId}` : ''}
-                </p>
               </div>
               <div className="text-left sm:text-right tabular-nums">
                 <p className="text-xs text-slate-500">Final Score</p>
@@ -854,6 +938,33 @@ export function StudentExamFlow({ paper, initialAttempt, onExitToPortal }: Stude
                 <p className="text-xs font-medium text-slate-600 mt-0.5">{attempt.percentage}%</p>
               </div>
             </div>
+
+            {/* Prominent Student Identity Row */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-4 px-4 my-5 bg-slate-50 border border-slate-200 rounded-xl">
+              <div>
+                <p className="text-[11px] font-medium text-slate-500">Student Name</p>
+                <p className="text-sm font-semibold text-slate-900 mt-0.5">{attempt.studentName}</p>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium text-slate-500">Class / Group</p>
+                <p className="text-sm font-semibold text-slate-900 mt-0.5">{attempt.studentClass}</p>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium text-slate-500">Roll Number / Student ID</p>
+                <p className="text-sm font-semibold font-mono text-slate-900 mt-0.5">
+                  {attempt.studentId || '—'}
+                </p>
+              </div>
+            </div>
+
+            {shareOpen && (
+              <WhatsAppShareModal
+                title="Send Scorecard to WhatsApp"
+                message={waMessage}
+                buildPdf={() => generateStudentScorecardPdf(pdfMeta, attempt)}
+                onClose={() => setShareOpen(false)}
+              />
+            )}
 
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 py-6 border-b border-slate-200 tabular-nums">
               <div>

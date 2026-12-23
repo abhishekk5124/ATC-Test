@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -435,3 +436,42 @@ export async function adminForceSubmit(
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
+
+export async function deleteStudentAttempt(attemptId: string): Promise<void> {
+  const path = `attempts/${attemptId}`;
+  try {
+    await deleteDoc(doc(db, 'attempts', attemptId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function adminResetAttemptForRetake(attempt: AttemptRecord): Promise<void> {
+  const path = `attempts/${attempt.attemptId}`;
+  try {
+    await updateDoc(doc(db, 'attempts', attempt.attemptId), {
+      status: 'instructions',
+      isHeld: false,
+      holdReason: '',
+      violationCount: 0,
+      lastViolationAt: 0,
+      startedAt: 0,
+      endsAt: 0,
+      submittedAt: 0,
+      submissionReason: '',
+      answers: {},
+      sectionElapsedSeconds: {},
+      score: 0,
+      percentage: 0,
+      accuracy: 0,
+      correctCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      sectionScores: [],
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+

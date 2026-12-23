@@ -358,13 +358,15 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Owning Admin can grant OK (clear hold), force submit, or adjust
+          // Tier 1: Owning Admin can grant OK (clear hold), force submit, adjust, or reset for retake
           (
             isVerifiedUser()
             && existing().adminUid == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'isHeld', 'holdReason', 'resumeCount', 'status', 'submittedAt',
-              'submissionReason', 'score', 'totalMarks', 'percentage', 'accuracy',
+              'isHeld', 'holdReason', 'resumeCount', 'violationCount', 'lastViolationAt',
+              'status', 'startedAt', 'endsAt', 'submittedAt', 'submissionReason',
+              'answers', 'sectionElapsedSeconds',
+              'score', 'totalMarks', 'percentage', 'accuracy',
               'correctCount', 'wrongCount', 'skippedCount', 'sectionScores', 'updatedAt'
             ])
           )
